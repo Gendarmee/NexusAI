@@ -1,41 +1,45 @@
 package by.gendarme.paymentservice.entity;
 
-import by.gendarme.paymentservice.entity.enums.PaymentStatus;
-import jakarta.persistence.*;
-import jakarta.validation.constraints.NotNull;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
 import lombok.Getter;
+import lombok.NoArgsConstructor;
 import lombok.Setter;
-import org.hibernate.annotations.*;
-import org.hibernate.type.SqlTypes;
+import org.hibernate.annotations.CreationTimestamp;
 
 import java.time.Instant;
-import java.util.Map;
 import java.util.UUID;
 
 @Getter
 @Setter
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
 @Entity
 @Table(name = "payment_events")
 public class PaymentEventEntity {
+
     @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
-    @Column(name = "event_id", nullable = false)
+    @Column(name = "id", nullable = false, updatable = false)
     private UUID id;
 
-    @NotNull
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "payment_id", nullable = false)
-    private PaymentEntity paymentEntity;
+    @Column(name = "payment_id", nullable = false)
+    private UUID paymentId;
 
-    @Enumerated(EnumType.STRING)
-    @Column(name = "event_status", columnDefinition = "payment_status not null")
-    private PaymentStatus eventStatus = PaymentStatus.CREATED;
+    @Column(name = "event_id", nullable = false, unique = true, length = 120)
+    private String eventId;
 
-    @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "payload")
-    private Map<String, Object> payload;
+    @Column(name = "event_type", nullable = false, length = 80)
+    private String eventType;
+
+    @Column(name = "payload", columnDefinition = "text")
+    private String payload;
 
     @CreationTimestamp
-    @Column(name = "created_at")
+    @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 }

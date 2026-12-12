@@ -1,0 +1,13 @@
+.git
+.idea
+.gradle
+**/.gradle
+**/build
+**/target
+**/node_modules
+web/dist
+*.iml
+*.log
+.env
+.env.local
+docs/*.docx

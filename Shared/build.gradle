@@ -1,0 +1,5 @@
+plugins {
+    id 'java-library'
+}
+
+description = 'Shared contracts, events and headers for NexusAI services'

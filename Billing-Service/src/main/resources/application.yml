@@ -1,0 +1,88 @@
+server:
+  port: 8083
+  shutdown: graceful
+
+spring:
+  application:
+    name: billing-service
+  datasource:
+    url: ${BILLING_DB_URL:jdbc:postgresql://localhost:5432/nexus?currentSchema=billing}
+    username: ${DB_USER:nexus}
+    password: ${DB_PASSWORD:nexus}
+    hikari:
+      maximum-pool-size: 15
+      minimum-idle: 2
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        default_schema: billing
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+    schemas: billing
+    default-schema: billing
+    create-schemas: true
+    locations: classpath:db/migration
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: billing-service
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    listener:
+      ack-mode: record
+      missing-topics-fatal: false
+  jackson:
+    default-property-inclusion: non_null
+
+nexus:
+  internal-token: ${INTERNAL_API_TOKEN:dev-internal-token-change-me}
+  billing:
+    free-plan-code: ${FREE_PLAN_CODE:FREE}
+    reservation-ttl-seconds: ${RESERVATION_TTL_SECONDS:900}
+    renewal-cron: ${BILLING_RENEWAL_CRON:0 5 * * * *}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+  otlp:
+    metrics:
+      export:
+        url: ${OTLP_METRICS_URL:http://localhost:4318/v1/metrics}
+        enabled: false
+        step: 15s
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLE_RATE:1.0}
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_TRACING_URL:http://localhost:4318/v1/traces}
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    operations-sorter: method
+
+logging:
+  level:
+    by.gendarme: INFO
+    org.springframework.kafka: WARN

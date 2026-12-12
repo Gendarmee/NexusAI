@@ -1,0 +1,61 @@
+groups:
+  - name: nexusai-api
+    rules:
+      - alert: NexusHighErrorRate
+        expr: |
+          sum by (service_name) (rate(http_server_requests_seconds_count{status=~"5.."}[5m]))
+          /
+          clamp_min(sum by (service_name) (rate(http_server_requests_seconds_count[5m])), 0.001)
+          > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Error rate above 5% on {{ $labels.service_name }}"
+          description: "5xx ratio is {{ $value | humanizePercentage }} over the last 5 minutes."
+
+      - alert: NexusHighLatency
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le, service_name) (rate(http_server_requests_seconds_bucket[5m]))
+          ) > 2
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "p95 latency above 2s on {{ $labels.service_name }}"
+
+      - alert: NexusNoTraffic
+        expr: |
+          sum(rate(nexus_ai_requests_total[10m])) == 0
+        for: 30m
+        labels:
+          severity: info
+        annotations:
+          summary: "No AI requests in the last 30 minutes"
+
+  - name: nexusai-billing
+    rules:
+      - alert: NexusLowGlobalTokenBalance
+        expr: nexus_billing_total_available_tokens < 1000
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Global available token balance is below 1000"
+
+      - alert: NexusPaymentFailures
+        expr: sum(rate(nexus_payments_total{status="FAILED"}[15m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Payment failures detected"
+
+      - alert: NexusProviderErrors
+        expr: sum(rate(nexus_ai_requests_total{status="FAILED"}[5m])) > 0.2
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "AI provider errors are elevated"

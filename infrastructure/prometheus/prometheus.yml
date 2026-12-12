@@ -1,25 +1,70 @@
 global:
   scrape_interval: 15s
   evaluation_interval: 15s
+  external_labels:
+    cluster: nexusai-local
+
+rule_files:
+  - /etc/prometheus/alerts.yml
 
 scrape_configs:
-  - job_name: 'prometheus'
+  - job_name: prometheus
     static_configs:
       - targets: ['localhost:9090']
 
-  - job_name: 'user-postgres'
+  - job_name: alloy
     static_configs:
-      - targets: ['user-postgres-exporter:9187']
+      - targets: ['alloy:9080']
 
-  - job_name: 'keycloak-postgres'
-    static_configs:
-      - targets: ['keycloak-postgres-exporter:9187']
-
-  - job_name: 'keycloak'
-    metrics_path: '/keycloak/metrics'
+  - job_name: keycloak
+    metrics_path: /keycloak/metrics
     static_configs:
       - targets: ['keycloak:9000']
 
-  - job_name: 'alloy'
+  - job_name: gateway
+    metrics_path: /actuator/prometheus
     static_configs:
-      - targets: ['alloy:9080']
+      - targets: ['gateway:8081']
+    metric_relabel_configs:
+      - source_labels: [application]
+        target_label: service_name
+
+  - job_name: user-service
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ['user-service:8082']
+    metric_relabel_configs:
+      - source_labels: [application]
+        target_label: service_name
+
+  - job_name: billing-service
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ['billing-service:8083']
+    metric_relabel_configs:
+      - source_labels: [application]
+        target_label: service_name
+
+  - job_name: payment-service
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ['payment-service:8084']
+    metric_relabel_configs:
+      - source_labels: [application]
+        target_label: service_name
+
+  - job_name: chat-service
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ['chat-service:8086']
+    metric_relabel_configs:
+      - source_labels: [application]
+        target_label: service_name
+
+  - job_name: discovery-server
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ['discovery-server:8761']
+    metric_relabel_configs:
+      - source_labels: [application]
+        target_label: service_name

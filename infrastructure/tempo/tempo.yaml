@@ -6,7 +6,9 @@ distributor:
     otlp:
       protocols:
         grpc:
+          endpoint: 0.0.0.0:4317
         http:
+          endpoint: 0.0.0.0:4318
 
 storage:
   trace:
@@ -15,3 +17,7 @@ storage:
       path: /var/tempo
     wal:
       path: /var/tempo/wal
+
+compactor:
+  compaction:
+    block_retention: 168h

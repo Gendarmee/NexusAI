@@ -1,94 +1,79 @@
 package by.gendarme.paymentservice.entity;
 
 import by.gendarme.paymentservice.entity.enums.PaymentStatus;
-import jakarta.persistence.*;
-import jakarta.persistence.CascadeType;
-import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Size;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
 import lombok.Getter;
+import lombok.NoArgsConstructor;
 import lombok.Setter;
-import org.hibernate.annotations.*;
-import org.hibernate.type.SqlTypes;
+import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.UpdateTimestamp;
 
 import java.time.Instant;
-import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 @Getter
 @Setter
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
 @Entity
 @Table(name = "payments")
 public class PaymentEntity {
+
     @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
-    @Column(name = "payment_uuid", nullable = false)
-    private UUID uuid;
+    @Column(name = "id", nullable = false, updatable = false)
+    private UUID id;
 
-    @NotNull
     @Column(name = "user_id", nullable = false)
-    private Integer userId;
+    private UUID userId;
 
-    @Size(max = 255)
-    @NotNull
-    @Column(name = "order_id", nullable = false)
-    private Integer orderId; // ?
+    @Column(name = "plan_code", nullable = false, length = 32)
+    private String planCode;
 
-    @Size(max = 255)
-    @NotNull
-    @Column(name = "idempotency_key", nullable = false, unique = true)
+    @Column(name = "provider", nullable = false, length = 20)
+    private String provider;
+
+    @Builder.Default
+    @Enumerated(EnumType.STRING)
+    @Column(name = "status", nullable = false, length = 20)
+    private PaymentStatus status = PaymentStatus.CREATED;
+
+    @Column(name = "amount_cents", nullable = false)
+    private long amountCents;
+
+    @Column(name = "currency", nullable = false, length = 3)
+    private String currency;
+
+    @Column(name = "provider_session_id", length = 255)
+    private String providerSessionId;
+
+    @Column(name = "provider_payment_id", length = 255)
+    private String providerPaymentId;
+
+    @Column(name = "checkout_url", length = 2048)
+    private String checkoutUrl;
+
+    @Column(name = "idempotency_key", nullable = false, unique = true, length = 120)
     private String idempotencyKey;
 
-    @Size(max = 255)
-    @Column(name = "payer_email")
-    private String payerEmail;
+    @Column(name = "metadata", columnDefinition = "text")
+    private String metadata;
 
     @CreationTimestamp
-    @Column(name = "created_at", updatable = false)
+    @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
     @UpdateTimestamp
-    @Column(name = "updated_at")
+    @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
-    // Универсальные поля
-    @Size(max = 50)
-    @Column(name = "provider", length = 50)
-    private String provider; // "stripe", "yookassa", "paypal"
-
-    @Size(max = 255)
-    @Column(name = "provider_payment_id")
-    private String providerPaymentId; // pi_..., yk_..., и т.д.
-
-    @Size(max = 255)
-    @Column(name = "provider_invoice_id")
-    private String providerInvoiceId; // in_..., yk_..., и т.д.
-
-    @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "provider_raw_response")
-    private Map<String, Object> providerRawResponse;
-
-    @Enumerated(EnumType.STRING)
-    @Column(name = "status", columnDefinition = "payment_status not null")
-    private PaymentStatus status = PaymentStatus.CREATED;
-
-    @NotNull
-    @Column(name = "amount", nullable = false)
-    private Long amount;
-
-    @NotNull
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "currency_id", nullable = false)
-    private CurrencyEntity currency;
-
-    // Связь с подпиской (может быть null для разовых платежей)
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "subscribe_uuid")
-    private SubscribeEntity subscription;
-
-    @OneToOne(mappedBy = "paymentEntity", cascade = CascadeType.ALL, orphanRemoval = true)
-    private RefundEntity refund;
-
-    @OneToMany(mappedBy = "paymentEntity", cascade = CascadeType.ALL)
-    private List<PaymentEventEntity> events;
+    @Column(name = "completed_at")
+    private Instant completedAt;
 }

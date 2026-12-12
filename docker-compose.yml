@@ -1,154 +1,421 @@
+name: nexusai
+
 services:
-  user-postgres:
-    container_name: user-postgres
-    image: postgres:18
+  nexus-postgres:
+    image: postgres:16-alpine
+    container_name: nexus-postgres
     restart: unless-stopped
-    ports:
-      - "5434:5432"
     environment:
-      POSTGRES_USER: ${BASE_POSTGRES_USER}
-      POSTGRES_PASSWORD: ${USER_POSTGRES_PASSWORD}
-      POSTGRES_DB: postgres
+      POSTGRES_USER: ${DB_USER:-nexus}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-nexus}
+      POSTGRES_DB: ${DB_NAME:-nexus}
+    ports:
+      - "5433:5432"
     volumes:
-      - payment_pgdata:/var/lib/postgresql
+      - postgres_data:/var/lib/postgresql/data
+      - ./infrastructure/databases/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${BASE_POSTGRES_USER} -p 5432"]
-      interval: 10s
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-nexus} -d ${DB_NAME:-nexus}"]
+      interval: 5s
       timeout: 5s
       retries: 20
     networks:
-      - monitoring
+      - nexus-net
 
-  payment-service:
-    container_name: payment-service
-    build: ./Payment-Service/
-
-  payment-postgres:
-    container_name: payment-postgres
-    image: postgres:18
+  redis:
+    image: redis:7-alpine
+    container_name: nexus-redis
     restart: unless-stopped
+    command: redis-server --requirepass ${REDIS_PASSWORD:-nexus-redis} --appendonly yes
     ports:
-      - "5436:5432"
-    environment:
-      POSTGRES_USER: ${BASE_POSTGRES_USER}
-      POSTGRES_PASSWORD: ${PAYMENT_POSTGRES_PASSWORD}
-      POSTGRES_DB: postgres
-      POSTGRES_HOST_AUTH_METHOD: trust
+      - "6379:6379"
     volumes:
-      - payment_pgdata:/var/lib/postgresql
+      - redis_data:/data
     healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -U ${BASE_POSTGRES_USER} -p 5432" ]
-      interval: 10s
+      test: ["CMD-SHELL", "redis-cli -a ${REDIS_PASSWORD:-nexus-redis} ping | grep PONG"]
+      interval: 5s
       timeout: 5s
       retries: 20
     networks:
-      - monitoring
+      - nexus-net
 
-  user-postgres-exporter:
-    container_name: user-postgres-exporter
-    image: prometheuscommunity/postgres-exporter:v0.20.0
+  kafka:
+    image: apache/kafka:3.9.1
+    container_name: nexus-kafka
     restart: unless-stopped
-    ports:
-      - "9188:9187"
     environment:
-      DATA_SOURCE_NAME: "postgresql://${BASE_POSTGRES_USER}:${USER_POSTGRES_PASSWORD}@user-postgres:5432?sslmode=disable"
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093,PLAINTEXT_HOST://0.0.0.0:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:29092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: "-Xms256m -Xmx512m"
+    ports:
+      - "29092:29092"
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+    networks:
+      - nexus-net
+
+  kafka-init:
+    image: apache/kafka:3.9.1
+    container_name: nexus-kafka-init
     depends_on:
-      user-postgres:
+      kafka:
         condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command: >
+      /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic nexus.user.created --partitions 1 --replication-factor 1 &&
+      /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic nexus.payment.succeeded --partitions 1 --replication-factor 1 &&
+      /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic nexus.payment.failed --partitions 1 --replication-factor 1 &&
+      /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists --topic nexus.billing.events --partitions 1 --replication-factor 1
     networks:
-      - monitoring
-
-  keycloak-postgres:
-    container_name: keycloak-postgres
-    image: postgres:18
-    restart: unless-stopped
-    ports:
-      - "5435:5432"
-    environment:
-      POSTGRES_USER: ${BASE_POSTGRES_USER}
-      POSTGRES_PASSWORD: ${KC_POSTGRES_PASSWORD}
-      POSTGRES_DB: keycloak_db
-    volumes:
-      - kc_pgdata:/var/lib/postgresql
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${BASE_POSTGRES_USER} -p 5432"]
-      interval: 10s
-      timeout: 5s
-      retries: 20
-    networks:
-      - monitoring
-
-  keycloak-postgres-exporter:
-    container_name: keycloak-postgres-exporters
-    image: prometheuscommunity/postgres-exporter:v0.20.0
-    restart: unless-stopped
-    ports:
-      - "9189:9187"
-    environment:
-      DATA_SOURCE_NAME: "postgresql://${BASE_POSTGRES_USER}:${KC_POSTGRES_PASSWORD}@keycloak-postgres:5432/keycloak_db?sslmode=disable"
-    depends_on:
-      keycloak-postgres:
-        condition: service_healthy
-    networks:
-      - monitoring
+      - nexus-net
 
   keycloak:
-    container_name: keycloak
-    image: keycloak/keycloak:26.6.4
+    image: quay.io/keycloak/keycloak:26.0
+    container_name: nexus-keycloak
     restart: unless-stopped
     environment:
       KC_DB: postgres
-      KC_DB_URL: jdbc:postgresql://keycloak-postgres:5432/keycloak_db
-      KC_DB_USERNAME: ${BASE_POSTGRES_USER}
-      KC_DB_PASSWORD: ${KC_POSTGRES_PASSWORD}
-      KEYCLOAK_ADMIN: admin
-      KEYCLOAK_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD}
-      KC_METRICS_ENABLED: "true"
+      KC_DB_URL: jdbc:postgresql://nexus-postgres:5432/keycloak
+      KC_DB_USERNAME: ${DB_USER:-nexus}
+      KC_DB_PASSWORD: ${DB_PASSWORD:-nexus}
+      KEYCLOAK_ADMIN: ${KC_ADMIN_USER:-admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD:-admin}
+      KC_HTTP_ENABLED: "true"
+      KC_HTTP_RELATIVE_PATH: /keycloak
+      KC_HOSTNAME_STRICT: "false"
+      KC_PROXY_HEADERS: xforwarded
       KC_HEALTH_ENABLED: "true"
-      KC_HTTP_RELATIVE_PATH: /keycloak # Важно для корректной работы за Nginx
-    command: start-dev --import-realm --metrics-enabled=true
+      KC_METRICS_ENABLED: "true"
+      JAVA_OPTS_APPEND: "-Xms128m -Xmx512m"
+    command: start-dev --import-realm
     ports:
-      - "8080:8080"
-      - "9000:9000"
-    depends_on:
-      keycloak-postgres:
-        condition: service_healthy
+      - "8089:8080"
+      - "9001:9000"
     volumes:
       - ./infrastructure/keycloak/realm-config.json:/opt/keycloak/data/import/realm-config.json:ro
+    depends_on:
+      nexus-postgres:
+        condition: service_healthy
+    networks:
+      - nexus-net
+
+  discovery-server:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.service
+      args:
+        SERVICE: Discovery-Server
+    container_name: nexus-discovery
+    restart: unless-stopped
+    environment:
+      OTLP_ENABLED: "true"
+      OTLP_METRICS_URL: http://alloy:4318/v1/metrics
+      OTLP_TRACING_URL: http://alloy:4318/v1/traces
+      TRACING_SAMPLE_RATE: "1.0"
+      JAVA_OPTS: "-Xms64m -Xmx192m -Dsun.net.inetaddr.ttl=10 -Dsun.net.inetaddr.negative.ttl=0"
+    ports:
+      - "8761:8761"
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://localhost:9000/health/ready || exit 1"]
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8761/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    networks:
+      - nexus-net
+
+  user-service:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.service
+      args:
+        SERVICE: User-Service
+    container_name: nexus-user
+    restart: unless-stopped
+    environment:
+      USER_DB_URL: jdbc:postgresql://nexus-postgres:5432/nexus?currentSchema=user_service
+      DB_USER: ${DB_USER:-nexus}
+      DB_PASSWORD: ${DB_PASSWORD:-nexus}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      EUREKA_URL: http://discovery-server:8761/eureka/
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN}
+      API_KEY_PEPPER: ${API_KEY_PEPPER}
+      OTLP_ENABLED: "true"
+      OTLP_METRICS_URL: http://alloy:4318/v1/metrics
+      OTLP_TRACING_URL: http://alloy:4318/v1/traces
+      TRACING_SAMPLE_RATE: "1.0"
+      JAVA_OPTS: "-Xms128m -Xmx384m -Dsun.net.inetaddr.ttl=10 -Dsun.net.inetaddr.negative.ttl=0 -Djava.awt.headless=true"
+    depends_on:
+      nexus-postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      discovery-server:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8082/actuator/health || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 30
     networks:
-      - monitoring
+      - nexus-net
 
-  redis:
-    container_name: redis
-    image: redis:8.10.0
+  billing-service:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.service
+      args:
+        SERVICE: Billing-Service
+    container_name: nexus-billing
+    restart: unless-stopped
+    environment:
+      BILLING_DB_URL: jdbc:postgresql://nexus-postgres:5432/nexus?currentSchema=billing
+      DB_USER: ${DB_USER:-nexus}
+      DB_PASSWORD: ${DB_PASSWORD:-nexus}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      EUREKA_URL: http://discovery-server:8761/eureka/
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN}
+      OTLP_ENABLED: "true"
+      OTLP_METRICS_URL: http://alloy:4318/v1/metrics
+      OTLP_TRACING_URL: http://alloy:4318/v1/traces
+      TRACING_SAMPLE_RATE: "1.0"
+      JAVA_OPTS: "-Xms128m -Xmx384m -Dsun.net.inetaddr.ttl=10 -Dsun.net.inetaddr.negative.ttl=0"
+    depends_on:
+      nexus-postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      discovery-server:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8083/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    networks:
+      - nexus-net
+
+  payment-service:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.service
+      args:
+        SERVICE: Payment-Service
+    container_name: nexus-payment
+    restart: unless-stopped
+    environment:
+      PAYMENT_DB_URL: jdbc:postgresql://nexus-postgres:5432/nexus?currentSchema=payment
+      DB_USER: ${DB_USER:-nexus}
+      DB_PASSWORD: ${DB_PASSWORD:-nexus}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      EUREKA_URL: http://discovery-server:8761/eureka/
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN}
+      BILLING_SERVICE_URL: http://billing-service:8083
+      PAYMENT_SUCCESS_URL: http://localhost/billing?status=success
+      PAYMENT_CANCEL_URL: http://localhost/billing?status=cancel
+      PAYMENT_CURRENCY: USD
+      STRIPE_ENABLED: ${STRIPE_ENABLED:-false}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      OTLP_ENABLED: "true"
+      OTLP_METRICS_URL: http://alloy:4318/v1/metrics
+      OTLP_TRACING_URL: http://alloy:4318/v1/traces
+      TRACING_SAMPLE_RATE: "1.0"
+      JAVA_OPTS: "-Xms128m -Xmx384m -Dsun.net.inetaddr.ttl=10 -Dsun.net.inetaddr.negative.ttl=0"
+    depends_on:
+      nexus-postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      billing-service:
+        condition: service_started
+      discovery-server:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8084/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    networks:
+      - nexus-net
+
+  chat-service:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.service
+      args:
+        SERVICE: Chat-Service
+    container_name: nexus-chat
+    restart: unless-stopped
+    environment:
+      CHAT_R2DBC_URL: r2dbc:postgresql://nexus-postgres:5432/nexus?schema=chat_service
+      CHAT_DB_URL: jdbc:postgresql://nexus-postgres:5432/nexus?currentSchema=chat_service
+      DB_USER: ${DB_USER:-nexus}
+      DB_PASSWORD: ${DB_PASSWORD:-nexus}
+      EUREKA_URL: http://discovery-server:8761/eureka/
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN}
+      BILLING_SERVICE_URL: http://billing-service:8083
+      OPENROUTER_ENABLED: ${OPENROUTER_ENABLED:-false}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_REFERER: http://localhost
+      OPENROUTER_TITLE: NexusAI
+      OPENAI_ENABLED: ${OPENAI_ENABLED:-false}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OLLAMA_ENABLED: ${OLLAMA_ENABLED:-false}
+      OLLAMA_BASE_URL: http://ollama:11434/v1
+      VOICE_ENABLED: ${VOICE_ENABLED:-false}
+      VOICE_SERVICE_URL: http://voice-service:8000
+      OTLP_ENABLED: "true"
+      OTLP_METRICS_URL: http://alloy:4318/v1/metrics
+      OTLP_TRACING_URL: http://alloy:4318/v1/traces
+      TRACING_SAMPLE_RATE: "1.0"
+      JAVA_OPTS: "-Xms128m -Xmx384m -Dsun.net.inetaddr.ttl=10 -Dsun.net.inetaddr.negative.ttl=0 -Djava.awt.headless=true"
+    depends_on:
+      nexus-postgres:
+        condition: service_healthy
+      billing-service:
+        condition: service_started
+      discovery-server:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8086/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    networks:
+      - nexus-net
+
+  gateway:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.service
+      args:
+        SERVICE: Gateway
+    container_name: nexus-gateway
+    restart: unless-stopped
+    environment:
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/keycloak/realms/nexus/protocol/openid-connect/certs
+      USER_SERVICE_URL: http://user-service:8082
+      EUREKA_URL: http://discovery-server:8761/eureka/
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-nexus-redis}
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN}
+      OTLP_ENABLED: "true"
+      OTLP_METRICS_URL: http://alloy:4318/v1/metrics
+      OTLP_TRACING_URL: http://alloy:4318/v1/traces
+      TRACING_SAMPLE_RATE: "1.0"
+      JAVA_OPTS: "-Xms128m -Xmx384m -Dsun.net.inetaddr.ttl=0 -Dsun.net.inetaddr.negative.ttl=0 -Dnetworkaddress.cache.ttl=0 -Dio.netty.resolver.dns.ttl=0"
+    ports:
+      - "8088:8081"
+    depends_on:
+      keycloak:
+        condition: service_started
+      redis:
+        condition: service_healthy
+      discovery-server:
+        condition: service_started
+      user-service:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8081/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    networks:
+      - nexus-net
+
+  web:
+    build:
+      context: ./web
+      args:
+        VITE_KEYCLOAK_URL: http://localhost/keycloak
+        VITE_KEYCLOAK_REALM: nexus
+        VITE_KEYCLOAK_CLIENT_ID: nexus-web
+    container_name: nexus-web
     restart: unless-stopped
     ports:
-      - "6379:6379"
-    command: redis-server --requirepass ${REDIS_PASSWORD} --appendonly yes
-    volumes:
-      - redis-data:/data
+      - "80:80"
+    depends_on:
+      gateway:
+        condition: service_started
+      keycloak:
+        condition: service_started
     networks:
-      - monitoring
+      - nexus-net
 
-  kafka:
-    container_name: kafka
-    image: apache/kafka:4.3.1
+  voice-service:
+    profiles: ["voice"]
+    build:
+      context: ./voice-service
+    container_name: nexus-voice
+    restart: unless-stopped
+    environment:
+      WHISPER_MODEL: ${WHISPER_MODEL:-tiny}
+      WHISPER_DEVICE: cpu
+      WHISPER_COMPUTE_TYPE: int8
+      TTS_VOICE: ${TTS_VOICE:-en}
+      MAX_AUDIO_MB: 25
+      HF_HOME: /models
+    ports:
+      - "8000:8000"
+    volumes:
+      - voice_models:/models
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8000/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+    networks:
+      - nexus-net
+
+  ollama:
+    profiles: ["local-ai"]
+    image: ollama/ollama:latest
+    container_name: nexus-ollama
     restart: unless-stopped
     ports:
-      - "9092:9092"
+      - "11434:11434"
     volumes:
-      - ./infrastructure/kafka/server.properties:/etc/kafka/server.properties:ro
+      - ollama_data:/root/.ollama
+    healthcheck:
+      test: ["CMD-SHELL", "ollama list >/dev/null 2>&1"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
     networks:
-      - monitoring
+      - nexus-net
+
+  ollama-pull:
+    profiles: ["local-ai"]
+    image: ollama/ollama:latest
+    container_name: nexus-ollama-pull
+    depends_on:
+      ollama:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c", "sleep 5 && OLLAMA_HOST=http://ollama:11434 ollama pull ${OLLAMA_MODEL:-llama3.2:1b}"]
+    networks:
+      - nexus-net
 
   prometheus:
-    container_name: prometheus
     image: prom/prometheus:v3.0.0
+    container_name: nexus-prometheus
     restart: unless-stopped
     command:
       - '--config.file=/etc/prometheus/prometheus.yml'
@@ -158,54 +425,53 @@ services:
       - "9090:9090"
     volumes:
       - ./infrastructure/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infrastructure/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
       - prometheus_data:/prometheus
     networks:
-      - monitoring
+      - nexus-net
 
   loki:
-    container_name: loki
     image: grafana/loki:3.1.0
+    container_name: nexus-loki
     restart: unless-stopped
+    command: -config.file=/etc/loki/loki.yaml
     ports:
       - "3100:3100"
-    command: -config.file=/etc/loki/loki.yaml
     volumes:
       - ./infrastructure/loki/loki.yaml:/etc/loki/loki.yaml:ro
       - loki_data:/loki
     networks:
-      - monitoring
+      - nexus-net
 
   tempo:
-    container_name: tempo
-    image: grafana/tempo:3.1.0-rc.1
+    image: grafana/tempo:2.7.0
+    container_name: nexus-tempo
     restart: unless-stopped
     command: ["-config.file=/etc/tempo/tempo.yaml"]
+    ports:
+      - "3200:3200"
+      - "4317:4317"
     volumes:
       - ./infrastructure/tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro
       - tempo_data:/var/tempo
-    ports:
-      - "3200:3200"
-      - "4319:4317"
     networks:
-      - monitoring
+      - nexus-net
 
   alloy:
-    container_name: alloy
     image: grafana/alloy:v1.19.0
+    container_name: nexus-alloy
     restart: unless-stopped
     ports:
       - "9080:9080"
-      - "4317:4317"
       - "4318:4318"
     environment:
-      LOKI_URL: ${LOKI_URL}
-      PROMETHEUS_URL: ${PROMETHEUS_URL}
-      TEMPO_URL: ${TEMPO_URL}
+      LOKI_URL: http://loki:3100/loki/api/v1/push
+      PROMETHEUS_URL: http://prometheus:9090/api/v1/write
+      TEMPO_URL: http://tempo:4317
     volumes:
       - ./infrastructure/alloy/config.alloy:/etc/alloy/config.alloy:ro
       - /var/lib/docker/containers:/var/lib/docker/containers:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
-      - /var/log:/var/log:ro
       - alloy_data:/var/lib/alloy/data
     command:
       - run
@@ -217,53 +483,43 @@ services:
       - tempo
       - loki
     networks:
-      - monitoring
+      - nexus-net
 
   grafana:
-    container_name: grafana
-    image: grafana/grafana:13.1
+    image: grafana/grafana:11.6.0
+    container_name: nexus-grafana
     restart: unless-stopped
     ports:
       - "3000:3000"
     environment:
-      GF_SECURITY_ADMIN_PASSWORD: ${GF_SECURITY_ADMIN_PASSWORD}
+      GF_SECURITY_ADMIN_PASSWORD: ${GF_SECURITY_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_SERVER_ROOT_URL: http://localhost:3000
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/system-overview.json
     volumes:
       - ./infrastructure/grafana/grafana.ini:/etc/grafana/grafana.ini:ro
       - ./infrastructure/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infrastructure/grafana/dashboards:/var/lib/grafana/dashboards:ro
       - grafana_data:/var/lib/grafana
     depends_on:
       - prometheus
       - loki
       - tempo
     networks:
-      - monitoring
-
-  nginx:
-    container_name: nginx
-    image: nginx:alpine
-    restart: unless-stopped
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - ./infrastructure/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
-    depends_on:
-      - grafana
-      - keycloak
-    networks:
-      - monitoring
+      - nexus-net
 
 volumes:
-  user_pgdata:
-  payment_pgdata:
-  kc_pgdata:
-  redis-data:
-  tempo_data:
+  postgres_data:
+  redis_data:
+  kafka_data:
   prometheus_data:
   loki_data:
+  tempo_data:
   alloy_data:
   grafana_data:
+  ollama_data:
+  voice_models:
 
 networks:
-  monitoring:
+  nexus-net:
     driver: bridge

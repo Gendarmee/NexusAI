@@ -1,19 +1,39 @@
+// NexusAI telemetry collector: Docker logs -> Loki, OTLP traces -> Tempo,
+// OTLP metrics -> Prometheus remote write.
+
 discovery.docker "containers" {
   host = "unix:///var/run/docker.sock"
 }
 
-loki.source.docker "default" {
+loki.source.docker "containers" {
   host       = "unix:///var/run/docker.sock"
   targets    = discovery.docker.containers.targets
-  forward_to = [loki.process.add_labels.receiver]
+  forward_to = [loki.process.json.receiver]
 }
 
-loki.process "add_labels" {
+loki.process "json" {
   forward_to = [loki.write.local.receiver]
+
+  stage.json {
+    expressions = {
+      level        = "level",
+      service_name = "service_name",
+      trace_id     = "traceId",
+      span_id      = "spanId",
+    }
+  }
+
+  stage.labels {
+    values = {
+      level        = "",
+      service_name = "",
+      trace_id     = "",
+    }
+  }
 
   stage.static_labels {
     values = {
-      job = "docker-logs",
+      job = "nexus-docker",
     }
   }
 }
@@ -24,12 +44,6 @@ loki.write "local" {
   }
 }
 
-prometheus.remote_write "local" {
-  endpoint {
-    url = env("PROMETHEUS_URL")
-  }
-}
-
 otelcol.receiver.otlp "default" {
   grpc {
     endpoint = "0.0.0.0:4317"
@@ -37,14 +51,26 @@ otelcol.receiver.otlp "default" {
   http {
     endpoint = "0.0.0.0:4318"
   }
+
   output {
-    traces = [otelcol.exporter.otlp.tempo.input]
+    metrics = [otelcol.exporter.prometheus.default.input]
+    traces  = [otelcol.exporter.otlp.tempo.input]
+  }
+}
+
+otelcol.exporter.prometheus "default" {
+  forward_to = [prometheus.remote_write.local.receiver]
+}
+
+prometheus.remote_write "local" {
+  endpoint {
+    url = env("PROMETHEUS_URL")
   }
 }
 
 otelcol.exporter.otlp "tempo" {
   client {
-    endpoint = "tempo:4317"
+    endpoint = env("TEMPO_URL")
     tls {
       insecure = true
     }

@@ -1,8 +1,11 @@
 package by.gendarme.paymentservice.exception;
 
-import com.stripe.exception.SignatureVerificationException;
+public class WebhookVerificationException extends RuntimeException {
+    public WebhookVerificationException(String message) {
+        super(message);
+    }
 
-public class WebhookVerificationException extends Throwable {
-    public WebhookVerificationException(String invalidStripeWebhookSignature, SignatureVerificationException e) {
+    public WebhookVerificationException(String message, Throwable cause) {
+        super(message, cause);
     }
 }

@@ -1,0 +1,92 @@
+server:
+  port: 8086
+  shutdown: graceful
+
+spring:
+  application:
+    name: chat-service
+  r2dbc:
+    url: ${CHAT_R2DBC_URL:r2dbc:postgresql://localhost:5432/nexus?schema=chat_service}
+    username: ${DB_USER:nexus}
+    password: ${DB_PASSWORD:nexus}
+    pool:
+      enabled: true
+      initial-size: 5
+      max-size: 20
+  datasource:
+    url: ${CHAT_DB_URL:jdbc:postgresql://localhost:5432/nexus?currentSchema=chat_service}
+    username: ${DB_USER:nexus}
+    password: ${DB_PASSWORD:nexus}
+    hikari:
+      maximum-pool-size: 5
+  flyway:
+    enabled: true
+    schemas: chat_service
+    default-schema: chat_service
+    create-schemas: true
+    locations: classpath:db/migration
+  codec:
+    max-in-memory-size: 16MB
+  webflux:
+    multipart:
+      max-in-memory-size: 25MB
+
+nexus:
+  internal-token: ${INTERNAL_API_TOKEN:dev-internal-token-change-me}
+  chat:
+    billing-service-url: ${BILLING_SERVICE_URL:http://localhost:8083}
+    openrouter-enabled: ${OPENROUTER_ENABLED:false}
+    openrouter-api-key: ${OPENROUTER_API_KEY:}
+    openrouter-base-url: ${OPENROUTER_BASE_URL:https://openrouter.ai/api/v1}
+    openrouter-referer: ${OPENROUTER_REFERER:http://localhost}
+    openrouter-title: ${OPENROUTER_TITLE:NexusAI}
+    openai-enabled: ${OPENAI_ENABLED:false}
+    openai-api-key: ${OPENAI_API_KEY:}
+    openai-base-url: ${OPENAI_BASE_URL:https://api.openai.com/v1}
+    ollama-enabled: ${OLLAMA_ENABLED:false}
+    ollama-base-url: ${OLLAMA_BASE_URL:http://ollama:11434/v1}
+    voice-enabled: ${VOICE_ENABLED:false}
+    voice-service-url: ${VOICE_SERVICE_URL:http://voice-service:8000}
+    default-max-tokens: ${CHAT_DEFAULT_MAX_TOKENS:1024}
+    max-messages: ${CHAT_MAX_MESSAGES:100}
+    max-audio-bytes: ${CHAT_MAX_AUDIO_BYTES:26214400}
+    max-concurrent-per-user: ${CHAT_MAX_CONCURRENT_PER_USER:4}
+    request-timeout-seconds: ${CHAT_REQUEST_TIMEOUT_SECONDS:180}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+  otlp:
+    metrics:
+      export:
+        url: ${OTLP_METRICS_URL:http://localhost:4318/v1/metrics}
+        enabled: false
+        step: 15s
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLE_RATE:1.0}
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_TRACING_URL:http://localhost:4318/v1/traces}
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    operations-sorter: method
+
+logging:
+  level:
+    by.gendarme: INFO

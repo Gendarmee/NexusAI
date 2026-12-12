@@ -1,8 +1,11 @@
 package by.gendarme.paymentservice.exception;
 
-import com.stripe.exception.StripeException;
+public class PaymentProviderException extends RuntimeException {
+    public PaymentProviderException(String message) {
+        super(message);
+    }
 
-public class PaymentProviderException extends Throwable {
-    public PaymentProviderException(String stripeCreatePaymentFailed, StripeException e) {
+    public PaymentProviderException(String message, Throwable cause) {
+        super(message, cause);
     }
 }

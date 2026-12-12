@@ -1,20 +1,34 @@
+# Secrets
 .env
 .env.local
 .env.*.local
 
-# Данные и логи (если вдруг решишь мапить volumes в локальные папки)
-*.log
-data/
-logs/
+# Build output
+.gradle/
+**/.gradle/
+build/
+**/build/
+target/
+**/target/
+web/node_modules/
+web/dist/
+voice-service/__pycache__/
+*.pyc
 
-# IDE и ОС
+# IDE / OS
 .idea/
 .vscode/
+*.iml
 *.swp
 .DS_Store
 Thumbs.db
 
-# Сертификаты (на будущее для nginx)
+# Logs / data
+*.log
+data/
+logs/
+
+# Certificates
 *.pem
 *.key
 *.crt

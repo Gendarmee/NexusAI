@@ -1,0 +1,20 @@
+pluginManagement {
+    repositories {
+        gradlePluginPortal()
+        mavenCentral()
+    }
+}
+
+plugins {
+    id 'org.gradle.toolchains.foojay-resolver-convention' version '1.0.0'
+}
+
+rootProject.name = 'NexusAI'
+
+// Conditional includes keep per-service Docker builds fast: only the copied
+// service directories are present inside the build context.
+['Shared', 'Discovery-Server', 'Gateway', 'User-Service', 'Billing-Service', 'Payment-Service', 'Chat-Service'].each { name ->
+    if (file(name).exists()) {
+        include name
+    }
+}
